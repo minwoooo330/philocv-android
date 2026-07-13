@@ -1,0 +1,204 @@
+package com.example.philocv.ui.home
+
+import android.os.Bundle
+import android.os.CountDownTimer
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import com.example.philocv.R
+import com.example.philocv.data.Answer
+import com.example.philocv.data.DBHelper
+import com.example.philocv.data.Question
+import com.example.philocv.data.QuestionBank
+import com.example.philocv.databinding.FragmentHomeBinding
+import com.example.philocv.network.GeminiClient
+import com.example.philocv.util.PrefManager
+import kotlinx.coroutines.launch
+
+class HomeFragment : Fragment() {
+
+    private var _binding: FragmentHomeBinding? = null
+    private val binding get() = _binding!!
+
+    private lateinit var db: DBHelper
+    private lateinit var prefs: PrefManager
+    private lateinit var currentQuestion: Question
+    private var sessionQuestionIndex: Int = 0
+    private var lastInsightRequestKey: String? = null
+    private var countDownTimer: CountDownTimer? = null
+
+    // 인생 8개 영역 (QuestionBank 의 category 와 동일해야 함)
+    private val areaCategories = listOf("일상", "일", "관계", "선택", "윤리", "성장", "실패", "협업")
+
+    override fun onCreateView(
+        inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
+    ): View {
+        _binding = FragmentHomeBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+
+        db = DBHelper(requireContext())
+        prefs = PrefManager(requireContext())
+        sessionQuestionIndex = (System.currentTimeMillis() / (10L * 60 * 1000) % QuestionBank.questions.size).toInt()
+        currentQuestion = QuestionBank.questionAtIndex(sessionQuestionIndex)
+
+        binding.etAnswer.setHorizontallyScrolling(false)
+        binding.etAnswer.maxLines = Integer.MAX_VALUE
+
+        binding.btnSave.setOnClickListener { saveAnswer() }
+        setupQuestion()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (_binding != null && ::prefs.isInitialized) {
+            binding.tvGreeting.text = "${prefs.nickname}님, 안녕하세요"
+        }
+    }
+
+    private fun setupQuestion() {
+        prefs = PrefManager(requireContext())
+
+        binding.tvGreeting.text = "${prefs.nickname}님, 안녕하세요"
+        binding.tvCategory.text = "오늘의 질문 · ${currentQuestion.category}"
+        binding.tvQuestion.text = currentQuestion.text
+
+        binding.etAnswer.setText("")
+        binding.etAnswer.isEnabled = true
+        binding.btnSave.isEnabled = true
+        binding.tvAlready.visibility = View.GONE
+        binding.tvCountdown.visibility = View.GONE
+        binding.insightCard.visibility = View.GONE
+        binding.progress.visibility = View.GONE
+        lastInsightRequestKey = null
+
+        renderAreaGrid()
+    }
+
+    /**
+     * 8개 영역 타일을 GridLayout 에 그린다.
+     * 오늘 작성된 답변을 SQLite 에서 조회해, 해당 영역에 체크 아이콘을 표시한다.
+     */
+    private fun renderAreaGrid() {
+        // 오늘 답변한 영역(category) 집합 구하기
+        val answeredCategories = db.getAnswersToday()
+            .mapNotNull { QuestionBank.findById(it.questionId)?.category }
+            .toSet()
+
+        val grid = binding.gridAreas
+        grid.removeAllViews()
+
+        for (category in areaCategories) {
+            val tile = layoutInflater.inflate(R.layout.item_area_tile, grid, false)
+            tile.findViewById<TextView>(R.id.tvAreaName).text = category
+
+            val check = tile.findViewById<ImageView>(R.id.ivAreaCheck)
+            val status = tile.findViewById<TextView>(R.id.tvAreaStatus)
+            if (answeredCategories.contains(category)) {
+                check.visibility = View.VISIBLE
+                status.text = getString(R.string.area_answered)
+            } else {
+                check.visibility = View.INVISIBLE
+                status.text = getString(R.string.area_not_answered)
+            }
+            grid.addView(tile)
+        }
+    }
+
+    private fun saveAnswer() {
+        val text = binding.etAnswer.text.toString().trim()
+        if (text.isEmpty()) {
+            Toast.makeText(requireContext(), getString(com.example.philocv.R.string.home_empty_warning), Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val answer = Answer(
+            questionId = currentQuestion.id,
+            questionText = currentQuestion.text,
+            answerText = text,
+            dayKey = System.currentTimeMillis().toString(),
+            createdAt = System.currentTimeMillis()
+        )
+        db.insertAnswer(answer)
+
+        binding.etAnswer.isEnabled = false
+        binding.btnSave.isEnabled = false
+        binding.tvAlready.text = "답변이 저장되었습니다"
+        binding.tvAlready.visibility = View.VISIBLE
+
+        requestInsight(currentQuestion.text, text)
+        startNextQuestionCountdown()
+    }
+
+    private fun startNextQuestionCountdown() {
+        binding.tvCountdown.visibility = View.VISIBLE
+        countDownTimer?.cancel()
+        countDownTimer = object : CountDownTimer(20_000L, 1000L) {
+            override fun onTick(millisUntilFinished: Long) {
+                if (_binding == null) return
+                val secs = (millisUntilFinished / 1000) + 1
+                binding.tvCountdown.text = "다음 질문까지 ${secs}초"
+            }
+            override fun onFinish() {
+                if (_binding == null) return
+                countDownTimer = null
+                sessionQuestionIndex++
+                currentQuestion = QuestionBank.questionAtIndex(sessionQuestionIndex)
+                setupQuestion()
+            }
+        }.start()
+    }
+
+    private fun requestInsight(question: String, answer: String) {
+        val key = prefs.apiKey
+        if (key.isBlank()) {
+            showInsightMessage("설정에서 Gemini API 키를 입력하면 답변에 대한 AI 인사이트를 받을 수 있어요.")
+            return
+        }
+
+        val requestKey = "$sessionQuestionIndex|$answer"
+        if (lastInsightRequestKey == requestKey && binding.insightCard.visibility == View.VISIBLE) return
+        lastInsightRequestKey = requestKey
+
+        binding.progress.visibility = View.VISIBLE
+        val prompt = """
+            아래는 사용자가 철학적 질문에 답한 내용입니다.
+            이 답변에서 드러나는 가치관이나 사고방식의 특징을 따뜻한 말투로 2~3문장으로 짚어주세요.
+            평가하거나 단정하지 말고, 관찰한 패턴을 알려주는 식으로 작성하세요.
+
+            [질문] $question
+            [답변] $answer
+        """.trimIndent()
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val result = GeminiClient(key).generate(prompt)
+                showInsightMessage(result)
+            } catch (e: Exception) {
+                showInsightMessage("인사이트를 불러오지 못했어요.\n${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                if (_binding != null) binding.progress.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun showInsightMessage(message: String) {
+        if (_binding == null) return
+        binding.insightCard.visibility = View.VISIBLE
+        binding.tvInsight.text = message
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        countDownTimer?.cancel()
+        _binding = null
+    }
+}

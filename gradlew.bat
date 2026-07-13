@@ -1,0 +1,4 @@
+android.overridePathCheck=true
+android.useAndroidX=true
+org.gradle.java.home=C:/Program Files/Android/Android Studio/jbr
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
