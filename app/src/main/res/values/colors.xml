@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="white">#FFFFFFFF</color>
+    <color name="black">#FF000000</color>
+
+    <!-- 차분한 보라/남색 톤 (철학적 분위기) -->
+    <color name="ink_900">#1E1B2E</color>
+    <color name="ink_700">#2D2A45</color>
+    <color name="indigo_500">#5B4B8A</color>
+    <color name="indigo_600">#4A3D75</color>
+    <color name="indigo_300">#9C8FC4</color>
+    <color name="lavender_100">#EFEAF7</color>
+    <color name="gold_400">#C9A85C</color>
+
+    <color name="text_primary">#1E1B2E</color>
+    <color name="text_secondary">#6B6680</color>
+    <color name="bg_surface">#FAF9FC</color>
+    <color name="card_border">#E3DEF0</color>
+</resources>
