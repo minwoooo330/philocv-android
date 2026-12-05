@@ -32,10 +32,7 @@ API 키를 코드에 넣지 않았으므로 직접 발급받아 앱 설정 화�
 | 인생 8개 영역 | 홈 탭 상단 | 오늘 답변한 영역에 체크 아이콘 표시 (일상/일/관계/선택/윤리/성장/실패/협업) |
 | 기록 보기 | 기록 탭 | 작성한 모든 답변을 최신순으로, 클릭 시 상세 |
 | 종합 분석 | 나의 철학 탭 | 누적 답변을 AI가 분석해 가치관 자기소개 생성 |
-| 알림 + 바로 답변 | 설정 → 알림 시각 | 매일 지정 시각에 질문 알림, 알림에서 "바로 답변하기"로 직접 입력 |
-
-알림은 시각을 기다리지 않고 확인할 수 있도록 설정 화면에 "테스트 알림 보내기" 버튼을 두었다.
-알림창의 "바로 답변하기"로 답변을 입력하면 앱을 열지 않아도 기록 탭에 저장된다.
+| 매일 질문 알림 | 설정 → 알림 시각 | 매일 지정 시각에 오늘의 질문 알림 발행, 터치 시 앱으로 이동 |
 
 ## 프로젝트 구조
 
@@ -44,7 +41,8 @@ app/src/main/java/com/example/philocv/
 ├── MainActivity.kt              3탭 ViewPager2 + TabLayout 호스트
 ├── data/                        Question, Answer, QuestionBank, DBHelper (SQLite)
 ├── network/GeminiClient.kt      Gemini API 호출, 코루틴 비동기 처리
-├── notification/                AlarmScheduler, AlarmReceiver, NotificationHelper, ReplyReceiver
+├── notification/                AlarmScheduler, AlarmReceiver, NotificationHelper
+├── settings/SettingsActivity.kt 닉네임·알림 시각·Gemini API 키 설정
 ├── ui/                          home / history / summary 프래그먼트, ViewPagerAdapter
 ├── detail/                      답변 상세 화면
 └── util/PrefManager.kt          SharedPreferences 래퍼
@@ -57,8 +55,7 @@ app/src/main/java/com/example/philocv/
 - SharedPreferences (설정 저장)
 - Notification (NotificationChannel + NotificationCompat) + PendingIntent
 - AlarmManager (매일 반복 알람)
-- BroadcastReceiver (알람 수신, 알림 RemoteInput 답변 수신)
-- RemoteInput (알림에서 직접 답변 입력)
+- BroadcastReceiver (알람 수신 및 알림 발행)
 - Coroutine (네트워크 비동기 처리)
 - GridLayout (인생 8개 영역 2x4 배치)
 - 런타임 권한 (POST_NOTIFICATIONS), 옵션 메뉴, 명시적 인텐트
